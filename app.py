@@ -42,6 +42,7 @@ F_COMBO = "우마무스메 정보 엑셀.xlsx - 03_선택조합.csv"
 F_COURSE = "우마무스메 정보 엑셀.xlsx - 04_코스DB.csv"
 F_SECTION = "우마무스메 정보 엑셀.xlsx - 05_코스구간.csv"
 F_DIST = "우마무스메 정보 엑셀.xlsx - 07_거리별발동.csv"
+F_COURSE_SKILL = "우마무스메 정보 엑셀.xlsx - 06_스킬별코스.csv"
 F_SKILL = "우마무스메 정보 엑셀.xlsx - 01_총스킬DB.csv"
 F_CHARSKILL = "우마무스메 정보 엑셀.xlsx - 02_캐릭터스킬.csv"
 F_CARD = "우마무스메 정보 엑셀.xlsx - 10_카드시트.csv"
@@ -517,7 +518,69 @@ def load_dist_skills(path_str: str, skill_path_str: str) -> pd.DataFrame:
     df["등급"] = df["등급"].replace({"": np.nan}).fillna("고유/진화")
     df["효과 계열"] = df["효과 계열"].replace({"": np.nan}).fillna("캐릭터 고유·진화")
     df["적용 거리·작전·환경"] = df["적용 거리·작전·환경"].fillna("")
+    df["_norm"] = df["스킬명"].map(_norm_skill)
     return df
+
+
+@st.cache_data(show_spinner=False)
+def load_course_skill_phases(path_str: str) -> pd.DataFrame:
+    """
+    06_스킬별코스.csv: 코스ID별 위치 의존 스킬의 초/중/종반 비중.
+    07_거리별발동(거리구분 평균)보다 정밀한 값을 제공하는 선택적 보강 데이터.
+    """
+    path = Path(path_str)
+    if not path.exists():
+        return pd.DataFrame(
+            columns=["코스ID", "_norm", "초반 비중", "중반 비중", "종반 비중"]
+        )
+
+    df = _read_csv_robust(path, dtype=str)
+    df.columns = [str(c).strip() for c in df.columns]
+    _require_columns(
+        df,
+        ["코스ID", "스킬명", "초반 비중", "중반 비중", "종반 비중"],
+        "06_스킬별코스",
+    )
+    df["코스ID"] = pd.to_numeric(df["코스ID"], errors="coerce").astype("Int64")
+    for col in ["초반 비중", "중반 비중", "종반 비중"]:
+        df[col] = _pct_to_float(df[col])
+    df["_norm"] = df["스킬명"].map(_norm_skill)
+    keep = ["코스ID", "_norm", "스킬명", "초반 비중", "중반 비중", "종반 비중"]
+    if "난수 종류" in df.columns:
+        df["난수 종류"] = df["난수 종류"].fillna("").astype(str).str.strip()
+        keep.append("난수 종류")
+    return (
+        df[keep]
+        .dropna(subset=["코스ID", "_norm"])
+        .drop_duplicates(["코스ID", "_norm"], keep="first")
+        .reset_index(drop=True)
+    )
+
+
+def apply_course_skill_phases(
+    dist: pd.DataFrame,
+    course_phases: pd.DataFrame,
+    course_id: int,
+) -> pd.DataFrame:
+    """선택 코스의 06 구간 비중으로 07의 거리 평균값을 덮어쓴다. (없는 스킬은 07 유지)"""
+    if dist.empty or course_phases.empty:
+        return dist
+
+    sub = course_phases[course_phases["코스ID"] == course_id]
+    if sub.empty:
+        return dist
+
+    sub = sub.set_index("_norm")
+    out = dist.copy()
+    if "_norm" not in out.columns:
+        out["_norm"] = out["스킬명"].map(_norm_skill)
+
+    for col in ["초반 비중", "중반 비중", "종반 비중"]:
+        mapped = out["_norm"].map(sub[col])
+        mask = mapped.notna()
+        if mask.any():
+            out.loc[mask, col] = mapped[mask].astype(float)
+    return out
 
 
 @st.cache_data(show_spinner=False)
@@ -4533,6 +4596,11 @@ def _compute_engine_bundle(
     sections = load_sections(section_path)
     skill_db = load_skill_db(skill_path)
     dist = load_dist_skills(dist_path, skill_path)
+    # 06_스킬별코스가 있으면 선택 코스의 실제 구간 비중으로 07의 거리 평균값을 덮어쓴다.
+    course_skill_path = _resolve_csv_path(F_COURSE_SKILL)
+    if course_skill_path:
+        course_phases = load_course_skill_phases(str(course_skill_path))
+        dist = apply_course_skill_phases(dist, course_phases, course_id)
     card_db, card_catalog, _card_count = (
         load_support_cards(str(card_path)) if card_path else ({}, [], 0)
     )
@@ -4634,7 +4702,7 @@ def _compute_engine_bundle(
 _ENGINE_CACHE_KEY = "_engine_bundle_cache"
 _ENGINE_CACHE_LIMIT = 8
 # 스코어링 로직이 바뀌면 세션 캐시를 자동 무효화하기 위한 버전 태그
-_ENGINE_CACHE_VERSION = "2026-11-27-auto-deck-perf"
+_ENGINE_CACHE_VERSION = "2026-11-28-course06-phase-override"
 
 
 def compute_engine_bundle(
@@ -4760,7 +4828,7 @@ def main() -> None:
 
     st.divider()
     st.caption(
-        "데이터: 우마무스메 정보 엑셀 CSV (코스·조합·스킬·10_카드시트 연동) · "
+        "데이터: 우마무스메 정보 엑셀 CSV (코스·조합·스킬·06 코스별 발동·10_카드시트 연동) · "
         "코스·각질·마장 자동 가중치 엔진 · Plotly & Streamlit"
     )
 
