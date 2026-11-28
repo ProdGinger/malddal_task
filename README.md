@@ -12,7 +12,7 @@
 - 경기장·방향·계절·날씨·거리·마장 조건 일치 스킬 우선 추천
 - 10_카드시트 기반 획득 가능 서포트카드 갤러리
 - 스킬 덱 시뮬레이션, 예상 우승률·입상률, 6장 서포트카드 자동 편성
-- 각질/거리 가중치 기준 상위 스킬 랭킹
+- 각질·거리 집중 구간 가중 합산 상위 10 스킬 비교 테이블 + 막대 차트
 - 06_스킬별코스 기반 코스별 발동 구간 정밀 보정
 
 ## 실행 방법
@@ -37,6 +37,25 @@ streamlit run app.py
 | `우마무스메 정보 엑셀.xlsx - 06_스킬별코스.csv` | 코스별 발동 구간 보정 (선택·포함 시 자동 적용) |
 | `우마무스메 정보 엑셀.xlsx - 10_카드시트.csv` | 서포트카드/스킬 이미지 |
 
+## 스킬 랭킹 데이터 모델
+
+`phase_ranking.py`에 Streamlit과 분리된 순수 계산 로직을 두었습니다.
+
+- `STYLE_PHASE_WEIGHTS`: 각질별 초/중/종반 가중치 (합 1.0)
+- `DISTANCE_PHASE_WEIGHTS`: 거리별 초/중/종반 가중치 (합 1.0)
+- `combine_phase_weights(style, distance)`: 두 가중치를 합산·정규화
+- `emphasis_score(phases, weights)`: 스킬 분포에 가중치를 곱해 합산 (최대 가중치=100%)
+- `rank_skills(...)` / `rank_dataframe(...)`: 집중 구간 합산 비중 내림차순 상위 N개
+- `SAMPLE_SKILLS`: 테스트용 샘플 스킬 5종
+
+예: 도주(초 50·중 50) + 장거리(중 50·종 50) → 합산 후 **초 25% · 중 50% · 종 25%**
+
+## 테스트
+
+```bash
+python tests/test_phase_ranking.py
+```
+
 ## 히어로 이미지
 
 - `m_introduction_4th_hero.webp`: 히어로 오른쪽 배경 아트 (경량화 버전)
@@ -47,6 +66,9 @@ streamlit run app.py
 ```
 malddal_task/
 ├─ app.py
+├─ phase_ranking.py
+├─ tests/
+│  └─ test_phase_ranking.py
 ├─ requirements.txt
 ├─ README.md
 ├─ m_introduction_4th_hero.webp

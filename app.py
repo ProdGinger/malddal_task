@@ -23,6 +23,12 @@ import plotly.graph_objects as go
 import plotly.io as pio
 import streamlit as st
 
+from phase_ranking import (
+    PHASES,
+    combine_phase_weights,
+    rank_dataframe,
+)
+
 # Plotly 기본 템플릿을 전역으로 1회만 지정 → 매 Figure마다 템플릿을 깊은 복사하지 않아 렌더링이 빨라집니다.
 pio.templates.default = "plotly_white"
 
@@ -59,7 +65,7 @@ SURFACES = ["잔디", "더트"]
 SEASONS = ["봄", "여름", "가을", "겨울"]
 WEATHERS = ["맑음", "흐림", "비", "눈"]
 GROUNDS = ["양호", "다습", "포화", "불량"]
-PHASES = ["초반", "중반", "종반"]
+# PHASES는 phase_ranking 모듈에서 import (초반/중반/종반)
 
 # 경기장별 기본 회전 방향 (니가타 잔디 1000m = 코스ID 10301은 '직선')
 CLOCKWISE_VENUES = {"삿포로", "하코다테", "후쿠시마", "나카야마", "교토", "한신", "고쿠라", "오이", "롱샹"}
@@ -73,62 +79,6 @@ def get_course_direction(course_id: int, venue: str) -> str:
 
 PHASE_COLORS = {"초반": "#54A24B", "중반": "#4C78A8", "종반": "#E45756"}
 
-# 각질·거리별 핵심 집중 구간(초/중/종) 가중치 — 그래프는 정규화된 비중으로 표시
-STYLE_PHASE_PROFILE = {
-    "도주": (0.50, 0.50, 0.00),
-    "선행": (0.00, 0.40, 0.60),
-    "선입": (0.00, 0.00, 1.00),
-    "추입": (0.00, 0.00, 1.00),
-}
-DISTANCE_PHASE_PROFILE = {
-    "단거리": (0.60, 0.00, 0.40),
-    "마일": (0.60, 0.00, 0.40),
-    "중거리": (0.00, 0.50, 0.50),
-    "장거리": (0.00, 0.50, 0.50),
-}
-
-
-def phase_profile_weights(selected_style: str, distance_class: str) -> tuple[dict[str, float], dict[str, float]]:
-    """각질 프로필과 거리 프로필을 각각 백분율(합 100)로 반환한다."""
-    style = STYLE_PHASE_PROFILE.get(selected_style, (0.0, 0.5, 0.5))
-    dist = DISTANCE_PHASE_PROFILE.get(distance_class, (0.0, 0.5, 0.5))
-    return (
-        {phase: style[i] * 100.0 for i, phase in enumerate(PHASES)},
-        {phase: dist[i] * 100.0 for i, phase in enumerate(PHASES)},
-    )
-
-
-def rank_skills_by_phase_weight(
-    pool: pd.DataFrame,
-    profile: dict[str, float],
-    top_n: int = 10,
-) -> pd.DataFrame:
-    """
-    스킬의 초/중/종반 비중에 각질·거리 가중치를 곱해 합산하되,
-    가장 높은 가중치 구간이 100이 되도록 정규화해 정렬한다.
-    """
-    if pool.empty:
-        return pool
-    weights = {phase: profile.get(phase, 0.0) / 100.0 for phase in PHASES}
-    max_weight = max(weights.values()) or 1.0
-    weighted = (
-        pool["초반"].astype(float) * weights["초반"]
-        + pool["중반"].astype(float) * weights["중반"]
-        + pool["종반"].astype(float) * weights["종반"]
-    ) / max_weight
-    # 동점이면 강조 구간에 고르게 분포한 스킬을 우선한다. (예: 도주 → 초반·중반 균형)
-    emphasized = [phase for phase in PHASES if weights[phase] > 0]
-    balance = (
-        pool[emphasized].astype(float).min(axis=1)
-        if emphasized
-        else pd.Series(0.0, index=pool.index)
-    )
-    return (
-        pool.assign(_weighted_share=weighted, _balance=balance)
-        .sort_values(["_weighted_share", "_balance"], ascending=[False, False])
-        .head(top_n)
-        .reset_index(drop=True)
-    )
 CLASS_COLORS = {
     "종반형": "#E45756",
     "중반형": "#4C78A8",
@@ -2365,62 +2315,71 @@ def _style_css() -> None:
             color: #64748B;
             margin-top: 3px;
           }
-          /* 각질·거리 가중치 기준 상위 스킬 랭킹 */
-          .skill-rank-card {
-            background: #F8FAFC;
+          /* 각질·거리 집중 구간 합산 상위 10 비교 테이블 */
+          .phase-rank-table-wrap {
+            overflow-x: auto;
+            margin: 6px 0 12px 0;
             border: 1px solid #E2E8F0;
             border-radius: 12px;
-            padding: 12px 14px 10px 14px;
-            margin-bottom: 14px;
           }
-          .skill-rank-title {
-            font-size: 0.82rem;
+          .phase-rank-table {
+            width: 100%;
+            border-collapse: collapse;
+            background: #FFFFFF;
+            font-size: 0.80rem;
+          }
+          .phase-rank-table th {
+            background: #F8FAFC;
+            color: #475569;
             font-weight: 800;
-            color: #334155;
-            margin-bottom: 8px;
+            text-align: left;
+            padding: 9px 10px;
+            border-bottom: 1px solid #E2E8F0;
+            white-space: nowrap;
           }
-          .skill-rank-row {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            margin: 5px 0;
+          .phase-rank-table td {
+            padding: 7px 10px;
+            border-bottom: 1px solid #F1F5F9;
+            vertical-align: middle;
           }
-          .skill-rank-name {
-            width: 112px;
-            flex: 0 0 112px;
-            font-size: 0.74rem;
+          .phase-rank-table tbody tr:last-child td {
+            border-bottom: none;
+          }
+          .phase-rank-table .rank-no {
+            width: 44px;
+            text-align: center;
+            color: #64748B;
+            font-weight: 800;
+          }
+          .phase-rank-table .rank-name {
+            font-weight: 700;
+            color: #1E293B;
+            white-space: nowrap;
+          }
+          .phase-rank-table .rank-score {
+            font-weight: 800;
+            color: #1D4ED8;
+            white-space: nowrap;
+          }
+          .phase-rank-table .phase-cell {
+            min-width: 82px;
+          }
+          .phase-rank-table .phase-cell-top {
+            font-size: 0.72rem;
             font-weight: 700;
             color: #475569;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            margin-bottom: 3px;
+            font-variant-numeric: tabular-nums;
           }
-          .skill-rank-track {
-            flex: 1;
-            height: 11px;
+          .phase-rank-table .phase-cell-track {
+            height: 6px;
             background: #E2E8F0;
             border-radius: 999px;
             overflow: hidden;
           }
-          .skill-rank-fill {
+          .phase-rank-table .phase-cell-track div {
             height: 100%;
             border-radius: 999px;
-            background: linear-gradient(90deg, #1D4ED8 0%, #60A5FA 100%);
-            transition: width 0.2s ease;
-          }
-          .skill-rank-val {
-            width: 34px;
-            flex: 0 0 34px;
-            text-align: right;
-            font-size: 0.70rem;
-            font-weight: 700;
-            color: #64748B;
-            font-variant-numeric: tabular-nums;
-          }
-          .skill-rank-empty {
-            font-size: 0.78rem;
-            color: #64748B;
-            padding: 6px 0;
           }
           /* 패시브 스킬은 발동 구간 대신 '출발 시 (패시브)' 표기 */
           .skill-passive-lbl {
@@ -3588,46 +3547,111 @@ def _render_skill_category_view(
 
     st.divider()
 
-    # ---- 각질·거리 가중치 기준 상위 스킬 (발동 구간 분포 위) -------------------
-    style_weights, distance_weights = phase_profile_weights(selected_style, distance_class)
+    # ---- 각질·거리 집중 구간 가중 합산 상위 10 (발동 구간 분포 위) -------------
+    emphasis_weights = combine_phase_weights(selected_style, distance_class)
     # 패시브·능력치 스킬은 발동 구간 비중이 의미가 없으므로 랭킹에서도 제외한다.
     active_pool = view_df[~view_df["효과"].astype(str).str.contains("패시브")].reset_index(drop=True)
+    ranked = rank_dataframe(active_pool, emphasis_weights, top_n=10)
 
-    def _skill_rank_rows(profile: dict[str, float]) -> str:
-        ranked = rank_skills_by_phase_weight(active_pool, profile, top_n=10)
-        if ranked.empty:
-            return '<div class="skill-rank-empty">표시할 액티브 스킬이 없습니다.</div>'
-        return "".join(
-            f'<div class="skill-rank-row" title="{_escape_html(name)} · 가중 비중 {score:.1f}%">'
-            f'<span class="skill-rank-name">{_escape_html(name)}</span>'
-            f'<div class="skill-rank-track">'
-            f'<div class="skill-rank-fill" style="width:{score:.2f}%;"></div>'
-            "</div>"
-            f'<span class="skill-rank-val">{score:.0f}%</span>'
-            "</div>"
-            for name, score in zip(
-                ranked["스킬명"].tolist(), ranked["_weighted_share"].tolist()
+    weight_caption = " · ".join(
+        f"{phase} {emphasis_weights[phase] * 100:.1f}%" for phase in PHASES
+    )
+    st.markdown(
+        f"##### 🎯 {selected_style} · {distance_class} 집중 구간 합산 상위 10"
+    )
+    st.caption(
+        f"각질 가중치 + 거리 가중치 합산: **{weight_caption}** · "
+        "스킬의 초/중/종반 발동 비중에 가중치를 곱해 합산한 값(최대 가중치=100%) 기준입니다."
+    )
+
+    if ranked.empty:
+        st.info("표시할 액티브 스킬이 없습니다.")
+    else:
+        table_rows = []
+        for rank_no, (_, r) in enumerate(ranked.iterrows(), start=1):
+            score = float(r["_emphasis_score"])
+            phase_cells = []
+            for phase in PHASES:
+                value = max(0.0, min(100.0, float(r[phase])))
+                phase_cells.append(
+                    f'<td class="phase-cell">'
+                    f'<div class="phase-cell-top">{value:.0f}%</div>'
+                    f'<div class="phase-cell-track">'
+                    f'<div style="width:{value:.1f}%;background:{PHASE_COLORS[phase]};"></div>'
+                    "</div></td>"
+                )
+            table_rows.append(
+                "<tr>"
+                f'<td class="rank-no">{rank_no}</td>'
+                f'<td class="rank-name">{_escape_html(str(r["스킬명"]))}</td>'
+                f'<td class="rank-score">{score:.1f}%</td>'
+                f"{''.join(phase_cells)}"
+                "</tr>"
+            )
+        st.markdown(
+            '<div class="phase-rank-table-wrap">'
+            '<table class="phase-rank-table">'
+            "<thead><tr>"
+            '<th class="rank-no">순위</th>'
+            '<th class="rank-name">스킬명</th>'
+            '<th class="rank-score">집중 구간 합산 비중</th>'
+            "<th>초반</th><th>중반</th><th>종반</th>"
+            "</tr></thead><tbody>"
+            + "".join(table_rows)
+            + "</tbody></table></div>",
+            unsafe_allow_html=True,
+        )
+
+        chart_names = [str(x) for x in ranked["스킬명"].tolist()]
+        chart_scores = [float(x) for x in ranked["_emphasis_score"].tolist()]
+        chart_custom = [
+            (float(e), float(m), float(f))
+            for e, m, f in zip(
+                ranked["초반"].tolist(),
+                ranked["중반"].tolist(),
+                ranked["종반"].tolist(),
+            )
+        ]
+        rank_fig = go.Figure(
+            go.Bar(
+                x=chart_names,
+                y=chart_scores,
+                marker=dict(color="#2563EB", line=dict(width=0)),
+                customdata=chart_custom,
+                hovertemplate=(
+                    "<b>%{x}</b><br>"
+                    "집중 구간 합산: %{y:.1f}%<br>"
+                    "초반 %{customdata[0]:.1f}% · 중반 %{customdata[1]:.1f}% · 종반 %{customdata[2]:.1f}%"
+                    "<extra></extra>"
+                ),
+                text=[f"{v:.0f}%" for v in chart_scores],
+                textposition="outside",
+                cliponaxis=False,
+                textfont=dict(size=10, color="#334155"),
             )
         )
-
-    st.markdown("##### 🎯 각질·거리 가중치 기준 상위 스킬")
-    rc1, rc2 = st.columns(2)
-    with rc1:
-        st.markdown(
-            f'<div class="skill-rank-card">'
-            f'<div class="skill-rank-title">🎯 각질 · {_escape_html(selected_style)}</div>'
-            f"{_skill_rank_rows(style_weights)}"
-            "</div>",
-            unsafe_allow_html=True,
+        rank_fig.update_layout(
+            height=380,
+            margin=dict(l=10, r=16, t=24, b=95),
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="rgba(0,0,0,0)",
+            yaxis=dict(
+                title="집중 구간 합산 비중 (%)",
+                range=[0, 100],
+                ticksuffix="%",
+                gridcolor="rgba(15,23,42,0.06)",
+                zeroline=False,
+            ),
+            xaxis=dict(
+                title="",
+                tickangle=-32,
+                tickfont=dict(size=11),
+                automargin=True,
+            ),
+            hoverlabel=dict(bgcolor="white", font_size=12),
+            showlegend=False,
         )
-    with rc2:
-        st.markdown(
-            f'<div class="skill-rank-card">'
-            f'<div class="skill-rank-title">📏 거리 · {_escape_html(distance_class)}</div>'
-            f"{_skill_rank_rows(distance_weights)}"
-            "</div>",
-            unsafe_allow_html=True,
-        )
+        st.plotly_chart(rank_fig, width="stretch", config={"displayModeBar": False, "responsive": True})
 
     # ---- Chart 3: 추천 순위 상위 스킬 위상 비중 누적 막대 --------------------
     chart_pool = active_pool
