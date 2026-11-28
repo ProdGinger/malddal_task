@@ -1690,6 +1690,19 @@ def _apply_loh_preset() -> None:
         st.session_state["style_pills"] = "선행"
 
 
+def _apply_cm_preset() -> None:
+    """🎯 1월 챔피언스 미팅 프리셋: 교토 2000m 잔디 · 가을 · 맑음 · 양호 · CM."""
+    st.session_state["venue_sel"] = "교토"
+    st.session_state["surface_sel"] = "잔디"
+    st.session_state["distance_sel"] = 2000
+    st.session_state["season_sel"] = "가을"
+    st.session_state["weather_sel"] = "맑음"
+    st.session_state["ground_sel"] = "양호"
+    st.session_state["mode_sel"] = MODE_CM
+    if st.session_state.get("style_pills") not in STYLES:
+        st.session_state["style_pills"] = "선행"
+
+
 def _course_label(row: pd.Series) -> str:
     return (
         f"코스ID {int(row['코스ID'])} · "
@@ -1711,6 +1724,13 @@ def render_sidebar(
         type="primary",
         width="stretch",
         help="삿포로 2600m · 잔디 · 여름 · 맑음 · 양호 · LOH 조건으로 한 번에 전환합니다.",
+    )
+    st.sidebar.button(
+        "Upcoming: 1월 챔피언스 미팅 프리셋",
+        on_click=_apply_cm_preset,
+        type="primary",
+        width="stretch",
+        help="교토 2000m · 잔디 · 가을 · 맑음 · 양호 · 챔피언스 미팅 조건으로 한 번에 전환합니다.",
     )
 
     st.sidebar.markdown('<div class="sb-sec">01 · 코스 · 환경 선택</div>', unsafe_allow_html=True)
@@ -2684,11 +2704,73 @@ def _style_css() -> None:
             .hero-title { font-size: 1.42rem; }
             .hero { padding: 18px; }
           }
+
+          /* ---- 라이트/다크 공통 테마 대응 (color-scheme 기반, 즉시 전환) ---- */
+          section[data-testid="stSidebar"] {
+            background: light-dark(#F8FAFC, #171614);
+            border-right-color: light-dark(#E2E8F0, #2D3748);
+          }
+          .sb-brand { color: light-dark(#0F172A, #F8FAFC); }
+          .sb-sec {
+            color: light-dark(#475569, #94A3B8);
+            border-top-color: light-dark(#E2E8F0, #334155);
+          }
+          .st-key-main_nav div[role="radiogroup"] {
+            border-bottom-color: light-dark(#E2E8F0, #334155);
+          }
+          .st-key-main_nav div[role="radiogroup"] button {
+            color: light-dark(#475569, #CBD5E1) !important;
+          }
+          .st-key-main_nav div[role="radiogroup"] button[aria-checked="true"] {
+            color: light-dark(#B91C1C, #FCA5A5) !important;
+            border-bottom-color: light-dark(#B91C1C, #F87171) !important;
+          }
+          .st-key-main_nav div[role="radiogroup"] button:hover {
+            color: light-dark(#1D4ED8, #93C5FD) !important;
+          }
+          .skill-list-head {
+            color: light-dark(#64748B, #94A3B8);
+            border-bottom-color: light-dark(#E2E8F0, #334155);
+          }
+          .skill-meta-row { color: light-dark(#475569, #CBD5E1); }
+          .phase-mini-lbl { color: light-dark(#64748B, #94A3B8); }
+          .skill-passive-lbl {
+            background: light-dark(#F1F5F9, #1E293B);
+            border-color: light-dark(#E2E8F0, #334155);
+            color: light-dark(#334155, #E2E8F0);
+          }
+          .skill-passive-tag { color: light-dark(#64748B, #94A3B8); }
+          .skill-row-sep { border-bottom-color: light-dark(#F1F5F9, #334155); }
+          .skill-static-box {
+            background: light-dark(#F8FAFC, #1E293B);
+            border-color: light-dark(#E2E8F0, #334155);
+            color: light-dark(#334155, #F1F5F9);
+          }
+          div[class*="st-key-card_btn_"] button[data-testid^="stBaseButton-"] {
+            background: light-dark(#FFFFFF, #1E293B) !important;
+            border-color: light-dark(#E2E8F0, #334155) !important;
+            color: light-dark(#0F172A, #F1F5F9) !important;
+          }
+          div[class*="st-key-card_btn_"] button[data-testid^="stBaseButton-"]:hover {
+            background: light-dark(#EFF6FF, #1E3A8A) !important;
+            border-color: light-dark(#2563EB, #60A5FA) !important;
+            color: light-dark(#1E40AF, #DBEAFE) !important;
+          }
+          div[data-testid="stMetric"] {
+            background: light-dark(#FFFFFF, #1E293B) !important;
+            border-color: light-dark(#E2E8F0, #334155) !important;
+          }
+          div[data-testid="stMetricLabel"] {
+            color: light-dark(#64748B, #94A3B8) !important;
+          }
+          div[data-testid="stMetricValue"] {
+            color: light-dark(#0F172A, #F8FAFC) !important;
+          }
+          .coverage-title { color: light-dark(#475569, #CBD5E1) !important; }
         </style>
         """,
         unsafe_allow_html=True,
     )
-
 
 # -----------------------------------------------------------------------------
 # 10. Tab 1: 추천 캐릭터 조합 티어표
@@ -3633,8 +3715,8 @@ def _render_skill_category_view(
         rank_fig.update_layout(
             height=380,
             margin=dict(l=10, r=16, t=24, b=95),
-            paper_bgcolor="rgba(0,0,0,0)",
-            plot_bgcolor="rgba(0,0,0,0)",
+            paper_bgcolor="#FFFFFF",
+            plot_bgcolor="#FFFFFF",
             yaxis=dict(
                 title="집중 구간 합산 비중 (%)",
                 range=[0, 100],
@@ -4459,7 +4541,7 @@ def render_tab4_deck_simulator(
                 },
             )
         )
-        gauge.update_layout(height=230, margin=dict(l=22, r=26, t=38, b=10), paper_bgcolor="rgba(0,0,0,0)")
+        gauge.update_layout(height=230, margin=dict(l=22, r=26, t=38, b=10), paper_bgcolor="#FFFFFF")
         st.plotly_chart(gauge, width="stretch", config={"displayModeBar": False, "responsive": True})
 
     with info_col:
@@ -4467,7 +4549,7 @@ def render_tab4_deck_simulator(
         st.markdown(
             f"""
             <div style="margin: 4px 0 12px 0;">
-              <div style="font-size:0.80rem;font-weight:700;color:#475569;margin-bottom:6px;">
+              <div class="coverage-title" style="font-size:0.80rem;font-weight:700;color:#475569;margin-bottom:6px;">
                 구간별 스킬 전력 커버리지 (초반 {pcov['초반']:.0f}% · 중반 {pcov['중반']:.0f}% · 종반 {pcov['종반']:.0f}%)
               </div>
               <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;">
