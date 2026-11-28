@@ -44,14 +44,14 @@ st.set_page_config(
 
 DATA_DIR = Path(__file__).resolve().parent
 
-F_COMBO = "우마무스메 정보 엑셀.xlsx - 03_선택조합.csv"
-F_COURSE = "우마무스메 정보 엑셀.xlsx - 04_코스DB.csv"
-F_SECTION = "우마무스메 정보 엑셀.xlsx - 05_코스구간.csv"
-F_DIST = "우마무스메 정보 엑셀.xlsx - 07_거리별발동.csv"
-F_COURSE_SKILL = "우마무스메 정보 엑셀.xlsx - 06_스킬별코스.csv"
-F_SKILL = "우마무스메 정보 엑셀.xlsx - 01_총스킬DB.csv"
-F_CHARSKILL = "우마무스메 정보 엑셀.xlsx - 02_캐릭터스킬.csv"
-F_CARD = "우마무스메 정보 엑셀.xlsx - 10_카드시트.csv"
+F_COMBO = "우마무스메 정보 - 03_선택조합.csv"
+F_COURSE = "우마무스메 정보 - 04_코스DB.csv"
+F_SECTION = "우마무스메 정보 - 05_코스구간.csv"
+F_DIST = "우마무스메 정보 - 07_거리별발동.csv"
+F_COURSE_SKILL = "우마무스메 정보 - 06_스킬별코스.csv"
+F_SKILL = "우마무스메 정보 - 01_총스킬DB.csv"
+F_CHARSKILL = "우마무스메 정보 - 02_캐릭터스킬.csv"
+F_CARD = "우마무스메 정보 - 10_카드시트.csv"
 
 REQUIRED_FILES = [F_COMBO, F_COURSE, F_SECTION, F_DIST, F_SKILL]
 
@@ -4934,7 +4934,7 @@ def main() -> None:
 
     st.divider()
     st.caption(
-        "데이터: 우마무스메 정보 엑셀 CSV (코스·조합·스킬·06 코스별 발동·10_카드시트 연동) · "
+        "데이터: 우마무스메 정보 CSV (코스·조합·스킬·06 코스별 발동·10_카드시트 연동) · "
         "코스·각질·마장 자동 가중치 엔진 · Plotly & Streamlit"
     )
 
