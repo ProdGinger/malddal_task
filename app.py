@@ -3170,10 +3170,10 @@ def render_tab2(course: pd.Series, sections_all: pd.DataFrame) -> None:
 
     bh1, bh2 = st.columns([2.0, 1.4], vertical_alignment="center")
     with bh1:
-        st.markdown("##### 📊 구간 비중별 바그래프")
+        st.markdown("##### 📊 구간 비중별 원그래프")
         st.caption(
-            f"전체 코스 거리(**{distance:,}m**) 대비 **직선 · 코너 · 오르막 · 내리막** 구간의 비중(%)과 "
-            "초반·중반·종반 분포입니다."
+            f"전체 코스 거리(**{distance:,}m**) 대비 **직선 · 코너 · 오르막 · 내리막** 구간의 비중과 "
+            "초반·중반·종반 구성을 원그래프로 표시합니다."
         )
     with bh2:
         share_mode = st.segmented_control(
@@ -3234,65 +3234,87 @@ def render_tab2(course: pd.Series, sections_all: pd.DataFrame) -> None:
             "라벨": f"{tot_pct:.1f}% ({total_m:,.0f}m · {cnt}회)" if total_m > 0 else "0.0% (없음)",
         })
 
-    share_df = pd.DataFrame(agg_rows).iloc[::-1].reset_index(drop=True)
+    # 4개 구간별 도넛(원그래프): 조각=초/중/종 구성비, 중앙=코스 대비 비중
+    st.caption(
+        "도넛 조각은 초반·중반·종반 구성비, 중앙은 코스 대비 구간 비중입니다. "
+        "‘코스 대비 비중’ 모드의 회색 조각은 코스의 나머지 구간입니다."
+    )
+    donut_cols = st.columns(4)
+    for idx, row in enumerate(agg_rows):
+        stype = str(row["구간 종류"])
+        total_m = float(row["총 길이(m)"])
+        tot_pct = float(row["총 비중(%)"])
+        cnt = int(row["구간 수"])
+        e_pct = float(row["초반"])
+        m_pct = float(row["중반"])
+        f_pct = float(row["종반"])
 
-    fig = go.Figure()
-    for phase in PHASES:
-        m_col = f"{phase}(m)"
-        fig.add_trace(
-            go.Bar(
-                y=share_df["구간 종류"],
-                x=share_df[phase],
-                name=f"{phase} 구간",
-                orientation="h",
-                marker=dict(color=PHASE_COLORS[phase], line=dict(width=0)),
-                customdata=share_df[[m_col, "총 길이(m)", "총 비중(%)", "구간 수"]].to_numpy(),
-                hovertemplate=(
-                    "<b>%{y} · " + phase + "</b><br>"
-                    "비중: %{x:.1f}% (%{customdata[0]:,.0f}m)<br>"
-                    "구간 총합: %{customdata[1]:,.0f}m (전체 코스의 %{customdata[2]:.1f}% · %{customdata[3]}개 구간)"
-                    "<extra></extra>"
-                ),
+        if total_m <= 0:
+            values = [100.0]
+            labels = ["없음"]
+            colors = ["#E2E8F0"]
+            center = "0.0%"
+            hover = f"<b>{_escape_html(stype)}</b><br>해당 구간 없음<extra></extra>"
+        elif share_mode == "구간 내 구성비":
+            values = [e_pct, m_pct, f_pct]
+            labels = list(PHASES)
+            colors = [PHASE_COLORS[p] for p in PHASES]
+            center = "100%"
+            hover = (
+                f"<b>{_escape_html(stype)} · %{{label}}</b><br>"
+                f"구간 내 비중: %{{value:.1f}}%<br>"
+                f"구간 총합: {total_m:,.0f}m ({tot_pct:.1f}% · {cnt}회)<extra></extra>"
+            )
+        else:
+            values = [e_pct, m_pct, f_pct, max(0.0, 100.0 - tot_pct)]
+            labels = [*PHASES, "나머지 코스"]
+            colors = [PHASE_COLORS[p] for p in PHASES] + ["#E2E8F0"]
+            center = f"{tot_pct:.1f}%"
+            hover = (
+                f"<b>{_escape_html(stype)} · %{{label}}</b><br>"
+                f"코스 대비 비중: %{{value:.1f}}%<br>"
+                f"구간 총합: {total_m:,.0f}m ({tot_pct:.1f}% · {cnt}회)<extra></extra>"
+            )
+
+        donut = go.Figure(
+            go.Pie(
+                labels=labels,
+                values=values,
+                hole=0.58,
+                sort=False,
+                direction="clockwise",
+                marker=dict(colors=colors, line=dict(color="#FFFFFF", width=1)),
+                textinfo="none",
+                hovertemplate=hover,
+                showlegend=False,
             )
         )
-
-    # 각 막대 오른쪽 끝에 총 비중(%) 및 총 거리(m) 주석 표시
-    max_x = float((share_df["초반"] + share_df["중반"] + share_df["종반"]).max()) if not share_df.empty else 100.0
-    x_upper = 118.0 if share_mode == "구간 내 구성비" else max(65.0, min(115.0, max_x * 1.24 + 8.0))
-
-    for _, r in share_df.iterrows():
-        bar_end = float(r["초반"] + r["중반"] + r["종반"])
-        fig.add_annotation(
-            x=bar_end + (x_upper * 0.015),
-            y=r["구간 종류"],
-            text=str(r["라벨"]),
-            showarrow=False,
-            xanchor="left",
-            yanchor="middle",
-            font=dict(size=12, color="#0F172A"),
+        donut.update_layout(
+            height=215,
+            margin=dict(l=4, r=4, t=6, b=6),
+            paper_bgcolor="#FFFFFF",
+            plot_bgcolor="#FFFFFF",
+            hoverlabel=dict(bgcolor="white", font_size=12),
+            annotations=[
+                dict(
+                    text=f"<b>{center}</b>",
+                    x=0.5,
+                    y=0.5,
+                    showarrow=False,
+                    font=dict(size=17, color="#0F172A"),
+                )
+            ],
         )
+        with donut_cols[idx % 4]:
+            st.markdown(f"**{_escape_html(stype)}**")
+            st.plotly_chart(
+                donut,
+                width="stretch",
+                config={"displayModeBar": False, "responsive": True},
+                key=f"section_donut_{idx}_{stype}",
+            )
+            st.caption(f"{total_m:,.0f}m · {cnt}회")
 
-    fig.update_layout(
-        barmode="stack",
-        height=320,
-        margin=dict(l=10, r=24, t=38, b=10),
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
-        xaxis=dict(
-            title="구간 비중 (%)",
-            range=[0, x_upper],
-            ticksuffix="%",
-            gridcolor="rgba(15,23,42,0.06)",
-            zeroline=False,
-        ),
-        yaxis=dict(
-            title="",
-            tickfont=dict(size=13),
-            automargin=True,
-        ),
-        bargap=0.32,
-        hoverlabel=dict(bgcolor="white", font_size=12),
-    )
-    st.plotly_chart(fig, width="stretch", config={"displayModeBar": False, "responsive": True})
 
     st.caption(
         "직선과 코너 비중의 합은 100%이며, 오르막·내리막은 직선/코너 구간 위에 중첩되어 계산됩니다."
